@@ -41,6 +41,16 @@
     <div id="trends" class="small"></div>
   </div>
   <details>
+    <summary class="small">Pengaturan sumber data</summary>
+    <label>Sumber data</label>
+    <select id="src" style="width:100%;padding:8px;border-radius:6px;background:#0f172a;color:#e2e8f0;border:1px solid #334155;margin:4px 0">
+      <option value="deriv">Deriv (live, tanpa key)</option>
+      <option value="twelve">Twelve Data (butuh API key)</option>
+    </select>
+    <label>Twelve Data API key</label><input id="tdKey" placeholder="API key dari twelvedata.com">
+    <div class="row"><button id="saveSrc">Simpan sumber</button></div>
+  </details>
+  <details>
     <summary class="small">Pengaturan Telegram (opsional)</summary>
     <label>Bot token</label><input id="tgToken" placeholder="123456:ABC...">
     <label>Chat ID</label><input id="tgChat" placeholder="123456789">
@@ -66,6 +76,8 @@ const TF_ABOVE = {M5:'M15', M15:'H1', H1:'H4', H4:'D1', D1:'W1'};
 const WEIGHT = {ReE:40, EXT:25, MA50:25, RBB:20, CSAK:15};
 const TF2_CONF = new Set(['MA50','EXT','RBB']);
 const MIN_SCORE = 50;
+const TD_INT = {M5:'5min', M15:'15min', H1:'1h', H4:'4h', D1:'1day', W1:'1week'};
+const TD_SYM = {BTCUSD:'BTC/USD', XAUUSD:'XAU/USD', EURUSD:'EUR/USD', GBPUSD:'GBP/USD'};
 
 /* ===== Indikator ===== */
 function sma(a,n){const o=Array(a.length).fill(null); if(a.length<n)return o; let s=0; for(let i=0;i<n;i++)s+=a[i]; o[n-1]=s/n; for(let i=n;i<a.length;i++){s+=a[i]-a[i-n]; o[i]=s/n;} return o;}
@@ -137,7 +149,17 @@ function evaluate(tf,inds,s,trends){
 function fmt(p){return Math.abs(p)>=100 ? p.toFixed(2) : p.toFixed(5);}
 
 /* ===== Data Deriv (WebSocket) ===== */
+async function fetchTwelve(sym,tf){
+  const key=localStorage.getItem('tdKey')||'';
+  if(!key) throw new Error('API key Twelve Data belum diisi');
+  const url=`https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(TD_SYM[sym])}&interval=${TD_INT[tf]}&outputsize=300&order=ASC&timezone=UTC&apikey=${encodeURIComponent(key)}`;
+  const r=await fetch(url);
+  const d=await r.json();
+  if(!d.values) throw new Error(d.message||'Twelve Data gagal');
+  return d.values.map(v=>({t:v.datetime,o:+v.open,h:+v.high,l:+v.low,c:+v.close}));
+}
 function fetchCandles(sym,tf){
+  if(localStorage.getItem('src')==='twelve') return fetchTwelve(sym,tf);
   return new Promise((resolve,reject)=>{
     const ws=new WebSocket(DERIV);
     const timer=setTimeout(()=>{ws.close(); reject(new Error('timeout'));},20000);
@@ -214,6 +236,7 @@ async function scan(){
     for(const tf of ALL_TFS){
       try{ inds[tf]=compute(await fetchCandles(sym,tf)); }
       catch(e){ log(`${sym} ${tf}: ${e.message}`); }
+      if(localStorage.getItem('src')==='twelve') await new Promise(r=>setTimeout(r,8000));
     }
     const trends={}; for(const tf in inds) trends[tf]=trend(inds[tf]);
     trendsOut[sym]=trends;
@@ -264,6 +287,13 @@ $('saveTg').onclick=()=>{
   localStorage.setItem('tgChat',$('tgChat').value.trim());
   log('Pengaturan Telegram disimpan');
 };
+$('saveSrc').onclick=()=>{
+  localStorage.setItem('src',$('src').value);
+  localStorage.setItem('tdKey',$('tdKey').value.trim());
+  log('Sumber data disimpan: '+$('src').value);
+};
+$('src').value=localStorage.getItem('src')||'deriv';
+$('tdKey').value=localStorage.getItem('tdKey')||'';
 $('tgToken').value=localStorage.getItem('tgToken')||'';
 $('tgChat').value=localStorage.getItem('tgChat')||'';
 if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
