@@ -3,300 +3,242 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#0f172a">
+<meta name="theme-color" content="#0b1220">
 <title>BBMA Analyzer</title>
 <link rel="manifest" href="manifest.json">
 <style>
-  body{font-family:system-ui,sans-serif;margin:0;background:#0f172a;color:#e2e8f0}
-  header{padding:14px 16px;background:#1e293b;position:sticky;top:0}
-  h1{font-size:18px;margin:0 0 8px}
-  button{background:#2563eb;color:#fff;border:0;border-radius:8px;padding:10px 14px;font-size:15px;margin-right:6px}
-  button.alt{background:#334155}
-  .row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
-  label{font-size:13px;color:#94a3b8}
-  input{width:100%;box-sizing:border-box;padding:8px;border-radius:6px;border:1px solid #334155;background:#0f172a;color:#e2e8f0;margin:4px 0}
-  main{padding:12px 16px}
-  .card{background:#1e293b;border-radius:10px;padding:12px;margin-bottom:10px}
-  .sell{border-left:4px solid #ef4444}.buy{border-left:4px solid #22c55e}
-  .small{font-size:13px;color:#94a3b8}
-  #log{font-size:12px;color:#94a3b8;white-space:pre-wrap;max-height:120px;overflow:auto}
-  #toast{display:none;position:fixed;left:10px;right:10px;bottom:16px;background:#f59e0b;color:#0f172a;font-weight:600;border-radius:10px;padding:12px;white-space:pre-wrap;font-size:14px;box-shadow:0 4px 16px rgba(0,0,0,.4);z-index:10}
-  details{margin-top:8px}
+  body{margin:0;background:#0b1220;color:#e5e7eb;font-family:system-ui,sans-serif}
+  .bar{display:flex;gap:8px;padding:10px}
+  select,button,input{background:#1e293b;color:#e5e7eb;border:1px solid #334155;border-radius:10px;padding:12px;font-size:16px;box-sizing:border-box}
+  button.on{background:#2563eb}
+  .wide{width:100%}
+  .head{padding:6px 14px;font-size:18px;font-weight:700}
+  .bull{color:#22c55e}.bear{color:#ef4444}.net{color:#94a3b8}
+  .row{display:flex;justify-content:space-between;padding:12px 14px;border-bottom:1px solid #1e293b;font-size:16px}
+  #chart{width:100%;height:320px;display:block}
+  .small{font-size:13px;color:#94a3b8;padding:4px 14px}
+  details{padding:0 14px}
+  details input{width:100%;margin:6px 0}
 </style>
 </head>
 <body>
-<header>
-  <h1>BBMA Analyzer</h1>
-  <div class="row">
-    <button id="scanBtn">Scan sekarang</button>
-    <button id="autoBtn" class="alt">Auto: mati</button>
-    <button id="notifBtn" class="alt">Izin notifikasi</button>
-  </div>
-  <div class="small" id="status">Siap. Data live dari Deriv.</div>
-</header>
-<main>
-  <div id="results"></div>
-  <div class="card">
-    <div class="small">Trend terakhir</div>
-    <div id="trends" class="small"></div>
-  </div>
-  <details>
-    <summary class="small">Pengaturan sumber data</summary>
-    <label>Sumber data</label>
-    <select id="src" style="width:100%;padding:8px;border-radius:6px;background:#0f172a;color:#e2e8f0;border:1px solid #334155;margin:4px 0">
-      <option value="deriv">Deriv (live, tanpa key)</option>
-      <option value="twelve">Twelve Data (butuh API key)</option>
-    </select>
-    <label>Twelve Data API key</label><input id="tdKey" placeholder="API key dari twelvedata.com">
-    <div class="row"><button id="saveSrc">Simpan sumber</button></div>
-  </details>
-  <details>
-    <summary class="small">Pengaturan Telegram (opsional)</summary>
-    <label>Bot token</label><input id="tgToken" placeholder="123456:ABC...">
-    <label>Chat ID</label><input id="tgChat" placeholder="123456789">
-    <div class="row"><button id="saveTg">Simpan</button></div>
-  </details>
-  <div id="toast"></div>
-  <details>
-    <summary class="small">Log</summary>
-    <div id="log"></div>
-  </details>
-</main>
+<div class="bar">
+  <select id="pair" style="flex:1"></select>
+  <select id="tf" style="flex:1"></select>
+  <button id="load">Muat</button>
+  <button id="live" class="on">LIVE: ON</button>
+</div>
+<div class="bar"><select id="src" class="wide">
+  <option value="deriv">Sumber: Deriv (live, tanpa key)</option>
+  <option value="twelve">Sumber: Twelve Data (butuh key)</option>
+</select></div>
+<div class="head" id="head">Memuat...</div>
+<div class="small" id="upd"></div>
+<div class="small" id="log" style="color:#f87171;font-size:15px;padding:10px 14px"></div>
+<div id="rows"></div>
+<div class="row" id="total"></div>
+<canvas id="chart"></canvas>
+<details>
+  <summary class="small">Pengaturan</summary>
+  <input id="appId" placeholder="Deriv app_id (kosongkan untuk default)">
+  <input id="tdKey" placeholder="API key Twelve Data">
+  <button id="saveKey" class="wide">Simpan key</button>
+</details>
 
 <script>
-/* ===== Konfigurasi ===== */
-const DERIV = 'wss://ws.derivws.com/websockets/v3?app_id=1089';
 const SYMS = {BTCUSD:'cryBTCUSD', XAUUSD:'frxXAUUSD', EURUSD:'frxEURUSD', GBPUSD:'frxGBPUSD'};
-const GRAN = {M5:300, M15:900, H1:3600, H4:14400, D1:86400, W1:604800};
-const PAIRS = Object.keys(SYMS);
-const SCAN_TFS = ['D1','H4','H1','M15','M5'];
-const ALL_TFS = ['W1','D1','H4','H1','M15','M5'];
-const TF2 = {W1:'D1', D1:'H4', H4:'H1', H1:'M15', M15:'M5'};
-const TF_ABOVE = {M5:'M15', M15:'H1', H1:'H4', H4:'D1', D1:'W1'};
-const WEIGHT = {ReE:40, EXT:25, MA50:25, RBB:20, CSAK:15};
-const TF2_CONF = new Set(['MA50','EXT','RBB']);
-const MIN_SCORE = 50;
-const TD_INT = {M5:'5min', M15:'15min', H1:'1h', H4:'4h', D1:'1day', W1:'1week'};
+const GRAN = {M5:300, M15:900, H1:3600, H4:14400, D1:86400};
+const TD_INT = {M5:'5min', M15:'15min', H1:'1h', H4:'4h', D1:'1day'};
 const TD_SYM = {BTCUSD:'BTC/USD', XAUUSD:'XAU/USD', EURUSD:'EUR/USD', GBPUSD:'GBP/USD'};
+const $ = id => document.getElementById(id);
 
-/* ===== Indikator ===== */
-function sma(a,n){const o=Array(a.length).fill(null); if(a.length<n)return o; let s=0; for(let i=0;i<n;i++)s+=a[i]; o[n-1]=s/n; for(let i=n;i<a.length;i++){s+=a[i]-a[i-n]; o[i]=s/n;} return o;}
-function ema(a,n){const o=Array(a.length).fill(null); if(a.length<n)return o; const k=2/(n+1); let p=0; for(let i=0;i<n;i++)p+=a[i]; p/=n; o[n-1]=p; for(let i=n;i<a.length;i++){p=a[i]*k+p*(1-k); o[i]=p;} return o;}
-function boll(c,n=20,k=2){const mid=sma(c,n),up=Array(c.length).fill(null),lo=Array(c.length).fill(null);
-  for(let i=n-1;i<c.length;i++){let s=0; for(let j=i-n+1;j<=i;j++) s+=(c[j]-mid[i])**2; const sd=Math.sqrt(s/n); up[i]=mid[i]+k*sd; lo[i]=mid[i]-k*sd;}
-  return {mid,up,lo};}
-function atr(h,l,c,n=14){const tr=Array(c.length).fill(null);
-  for(let i=1;i<c.length;i++) tr[i]=Math.max(h[i]-l[i],Math.abs(h[i]-c[i-1]),Math.abs(l[i]-c[i-1]));
-  const o=Array(c.length).fill(null);
-  for(let i=n;i<c.length;i++){let s=0; for(let j=i-n+1;j<=i;j++) s+=tr[j]; o[i]=s/n;}
-  return o;}
-function compute(bars){
-  const t=bars.map(b=>b.t), o=bars.map(b=>b.o), h=bars.map(b=>b.h), l=bars.map(b=>b.l), c=bars.map(b=>b.c);
-  const B=boll(c);
-  return {t,o,h,l,c,ma5h:sma(h,5),ma5l:sma(l,5),mid:B.mid,up:B.up,lo:B.lo,ema50:ema(c,50),atr:atr(h,l,c)};
-}
-function trend(ind){
-  const i=ind.c.length-2, e=ind.ema50, a=ind.atr[i];
-  if(i-5<0||e[i]==null||e[i-5]==null||a==null) return 'data kurang';
-  const slope=e[i]-e[i-5], cl=ind.c[i]; let base;
-  if(cl>e[i]&&slope>0) base='naik'; else if(cl<e[i]&&slope<0) base='turun'; else return 'netral';
-  return Math.abs(slope)>0.5*a ? base+' kuat' : base;
-}
+for (const p of Object.keys(SYMS)) $('pair').add(new Option(p.slice(0,3)+'/'+p.slice(3), p));
+for (const t of Object.keys(GRAN)) $('tf').add(new Option(t, t));
+$('pair').value = 'XAUUSD';
+$('tf').value = 'H1';
+$('src').value = localStorage.getItem('src') || 'deriv';
+$('tdKey').value = localStorage.getItem('tdKey') || '';
+$('appId').value = localStorage.getItem('appId') || '';
 
-/* ===== Deteksi setup ===== */
-function detect(ind){
-  const n=ind.c.length, i=n-2; if(i<55) return [];
-  const {o,h,l,c,up,lo,mid,ema50:e,ma5h:H,ma5l:L}=ind;
-  if([up[i],lo[i],mid[i],e[i],H[i],L[i],H[i-1],L[i-1]].some(v=>v==null)) return [];
-  const out=[]; const add=(d,t)=>out.push({dir:d,type:t,idx:i});
-  const rec=[i-3,i-2,i-1];
-  if(rec.some(j=>c[j]>H[j]) && L[i]<c[i] && c[i]<H[i]) add('SELL','ReE');
-  if(rec.some(j=>c[j]<L[j]) && L[i]<c[i] && c[i]<H[i]) add('BUY','ReE');
-  if(h[i]>up[i] && c[i]<up[i]) add('SELL','EXT');
-  if(l[i]<lo[i] && c[i]>lo[i]) add('BUY','EXT');
-  if(h[i]>=e[i] && c[i]<e[i] && c[i]<o[i]) add('SELL','MA50');
-  if(l[i]<=e[i] && c[i]>e[i] && c[i]>o[i]) add('BUY','MA50');
-  if(h[i]>=mid[i] && c[i]<mid[i] && c[i]<o[i]) add('SELL','RBB');
-  if(l[i]<=mid[i] && c[i]>mid[i] && c[i]>o[i]) add('BUY','RBB');
-  if(c[i]<L[i] && c[i-1]>=L[i-1]) add('SELL','CSAK');
-  if(c[i]>H[i] && c[i-1]<=H[i-1]) add('BUY','CSAK');
-  return out;
-}
+function log(m){ $('log').textContent = m; }
 
-/* ===== Validasi ===== */
-function trMatch(t,d){return !!t && ((d==='SELL'&&t.startsWith('turun'))||(d==='BUY'&&t.startsWith('naik')));}
-function evaluate(tf,inds,s,trends){
-  const ind=inds[tf], i=s.idx, d=s.dir, price=ind.c[i], a=ind.atr[i];
-  if(a==null) return null;
-  let score=WEIGHT[s.type], status='SETUP'; const reasons=[`setup ${s.type} di ${tf}`];
-  let sl, risk;
-  if(d==='SELL'){ sl=Math.max(...ind.h.slice(i-4,i+1))+0.2*a; risk=sl-price; }
-  else { sl=Math.min(...ind.l.slice(i-4,i+1))-0.2*a; risk=price-sl; }
-  if(!(risk>=0.5*a && risk<=3*a)) return null;
-  const tf2=TF2[tf];
-  if(tf2 && inds[tf2]){
-    const hits=detect(inds[tf2]).filter(x=>x.dir===d && TF2_CONF.has(x.type));
-    if(hits.length){ status='KONFIRMASI'; score+=25; reasons.push(`${tf2} konfirmasi ${hits[0].type}`); }
-    if(trMatch(trends[tf2],d)){ score+=10; reasons.push(`tren ${tf2} searah`); }
-  }
-  const ab=TF_ABOVE[tf];
-  if(ab && trMatch(trends[ab],d)){ score+=10; reasons.push(`tren ${ab} searah`); }
-  score+=10; reasons.push('jarak SL wajar');
-  const tp1 = d==='SELL' ? price-risk : price+risk;
-  const tp2 = d==='SELL' ? price-2*risk : price+2*risk;
-  return {tf,dir:d,type:s.type,status,price,sl,tp1,tp2,score:Math.min(score,100),reasons,bar:ind.t[i],trends};
-}
-function fmt(p){return Math.abs(p)>=100 ? p.toFixed(2) : p.toFixed(5);}
-
-/* ===== Data Deriv (WebSocket) ===== */
-async function fetchTwelve(sym,tf){
-  const key=localStorage.getItem('tdKey')||'';
-  if(!key) throw new Error('API key Twelve Data belum diisi');
-  const url=`https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(TD_SYM[sym])}&interval=${TD_INT[tf]}&outputsize=300&order=ASC&timezone=UTC&apikey=${encodeURIComponent(key)}`;
-  const r=await fetch(url);
-  const d=await r.json();
-  if(!d.values) throw new Error(d.message||'Twelve Data gagal');
-  return d.values.map(v=>({t:v.datetime,o:+v.open,h:+v.high,l:+v.low,c:+v.close}));
-}
-function fetchCandles(sym,tf){
-  if(localStorage.getItem('src')==='twelve') return fetchTwelve(sym,tf);
-  return new Promise((resolve,reject)=>{
-    const ws=new WebSocket(DERIV);
-    const timer=setTimeout(()=>{ws.close(); reject(new Error('timeout'));},20000);
-    ws.onopen=()=>ws.send(JSON.stringify({ticks_history:SYMS[sym],style:'candles',granularity:GRAN[tf],count:300,end:'latest'}));
-    ws.onmessage=ev=>{
-      clearTimeout(timer); ws.close();
-      const d=JSON.parse(ev.data);
-      if(d.error) return reject(new Error(d.error.message));
-      resolve((d.candles||[]).map(c=>({t:new Date(c.epoch*1000).toISOString().slice(0,19).replace('T',' '),o:+c.open,h:+c.high,l:+c.low,c:+c.close})));
+/* ===== Data ===== */
+function fetchDeriv(sym, tf){
+  return new Promise((res, rej) => {
+    const ws = new WebSocket('wss://ws.derivws.com/websockets/v3?app_id=' + (localStorage.getItem('appId') || '1089'));
+    const to = setTimeout(() => { ws.close(); rej(new Error('timeout')); }, 20000);
+    ws.onopen = () => ws.send(JSON.stringify({ticks_history:SYMS[sym], style:'candles', granularity:GRAN[tf], count:300, end:'latest'}));
+    ws.onmessage = e => {
+      clearTimeout(to); ws.close();
+      const d = JSON.parse(e.data);
+      if (d.error) return rej(new Error(d.error.message));
+      res((d.candles||[]).map(c => ({t:c.epoch*1000, o:+c.open, h:+c.high, l:+c.low, c:+c.close})));
     };
-    ws.onerror=()=>{clearTimeout(timer); reject(new Error('koneksi gagal'));};
+    ws.onerror = () => { clearTimeout(to); rej(new Error('koneksi ke Deriv gagal')); };
   });
 }
 
-/* ===== Scan ===== */
-const $=id=>document.getElementById(id);
-function log(msg){ $('log').textContent += new Date().toLocaleTimeString('id-ID')+' '+msg+'\n'; }
-function loadSent(){ try{return new Set(JSON.parse(localStorage.getItem('sent')||'[]'));}catch(e){return new Set();} }
-function saveSent(set){ localStorage.setItem('sent', JSON.stringify([...set].slice(-2000))); }
-
-function fmtMessage(sym,r){
-  const tf2=TF2[r.tf]||'-';
-  return `BBMA ${r.status} ${r.dir} (${r.type}) ${sym} ${r.tf} @ ${fmt(r.price)}\n`+
-         `${tf2}: ${r.trends[tf2]||'-'} | ${r.tf}: ${r.trends[r.tf]||'-'} | skor ${r.score}/100\n`+
-         `SL ${fmt(r.sl)} | TP1 ${fmt(r.tp1)} | TP2 ${fmt(r.tp2)}\n`+
-         `Alasan: ${r.reasons.join(', ')}`;
+async function fetchTwelve(sym, tf){
+  const key = localStorage.getItem('tdKey') || '';
+  if (!key) throw new Error('isi API key Twelve Data dulu');
+  const url = `https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(TD_SYM[sym])}&interval=${TD_INT[tf]}&outputsize=300&order=ASC&timezone=UTC&apikey=${encodeURIComponent(key)}`;
+  const r = await fetch(url);
+  const d = await r.json();
+  if (!d.values) throw new Error(d.message || 'Twelve Data gagal');
+  return d.values.map(v => ({t:Date.parse(v.datetime.replace(' ','T')+'Z'), o:+v.open, h:+v.high, l:+v.low, c:+v.close}));
 }
 
-async function sendTelegram(text){
-  const token=localStorage.getItem('tgToken'), chat=localStorage.getItem('tgChat');
-  if(!token||!chat) return;
+/* ===== Indikator ===== */
+function ema(a, n){
+  const k = 2/(n+1), o = []; let p = a[0];
+  for (let i = 0; i < a.length; i++){ p = i === 0 ? a[0] : a[i]*k + p*(1-k); o.push(p); }
+  return o;
+}
+function rsi(c, n=14){
+  const o = Array(c.length).fill(50); let g=0, l=0;
+  for (let i=1;i<=n;i++){ const d=c[i]-c[i-1]; if(d>0) g+=d; else l-=d; }
+  g/=n; l/=n; o[n] = 100 - 100/(1 + g/(l||1e-9));
+  for (let i=n+1;i<c.length;i++){
+    const d=c[i]-c[i-1];
+    g=(g*(n-1)+Math.max(d,0))/n; l=(l*(n-1)+Math.max(-d,0))/n;
+    o[i]=100-100/(1+g/(l||1e-9));
+  }
+  return o;
+}
+function atrArr(b, n){
+  const tr = b.map((x,i)=> i ? Math.max(x.h-x.l, Math.abs(x.h-b[i-1].c), Math.abs(x.l-b[i-1].c)) : x.h-x.l);
+  const o = []; let a = 0;
+  for (let i=0;i<tr.length;i++){
+    if (i < n){ a += tr[i]; o.push(a/(i+1)); }
+    else { a = (o[i-1]*(n-1) + tr[i])/n; o.push(a); }
+  }
+  return o;
+}
+function supertrend(b, n=10, m=3){
+  const a = atrArr(b, n); const out = []; let fu=0, fl=0, dir=1;
+  for (let i=0;i<b.length;i++){
+    const hl2=(b[i].h+b[i].l)/2, bu=hl2+m*a[i], bl=hl2-m*a[i];
+    if (i===0){ fu=bu; fl=bl; }
+    else {
+      fu = (bu < fu || b[i-1].c > fu) ? bu : fu;
+      fl = (bl > fl || b[i-1].c < fl) ? bl : fl;
+    }
+    if (dir===1 && b[i].c < fl) dir=-1;
+    else if (dir===-1 && b[i].c > fu) dir=1;
+    out.push(dir);
+  }
+  return out;
+}
+function structure(b){
+  const s = b.slice(-40), highs=[], lows=[];
+  for (let i=2;i<s.length-2;i++){
+    if (s[i].h>s[i-1].h && s[i].h>s[i-2].h && s[i].h>s[i+1].h && s[i].h>s[i+2].h) highs.push(s[i].h);
+    if (s[i].l<s[i-1].l && s[i].l<s[i-2].l && s[i].l<s[i+1].l && s[i].l<s[i+2].l) lows.push(s[i].l);
+  }
+  if (highs.length<2 || lows.length<2) return 'NETRAL';
+  const hh = highs.at(-1) > highs.at(-2), hl = lows.at(-1) > lows.at(-2);
+  if (hh && hl) return 'BUY';
+  if (!hh && !hl) return 'SELL';
+  return 'NETRAL';
+}
+function pattern(b){
+  const p = b.at(-2), q = b.at(-1);
+  if (p.c<p.o && q.c>q.o && q.c>=p.o && q.o<=p.c) return 'BUY';
+  if (p.c>p.o && q.c<q.o && q.c<=p.o && q.o>=p.c) return 'SELL';
+  return 'NETRAL';
+}
+function analyze(b){
+  const c = b.map(x=>x.c), L = c.length-1;
+  const e9=ema(c,9), e21=ema(c,21), e200=ema(c,200), st=supertrend(b);
+  const e12=ema(c,12), e26=ema(c,26), macd=e12.map((v,i)=>v-e26[i]), sig=ema(macd,9);
+  const r=rsi(c);
+  return [
+    ['EMA 9/21', e9[L]>e21[L] ? 'BUY' : 'SELL'],
+    ['EMA 200', c[L]>e200[L] ? 'BUY' : 'SELL'],
+    ['Supertrend', st[L]===1 ? 'BUY' : 'SELL'],
+    ['MACD', macd[L]>sig[L] ? 'BUY' : 'SELL'],
+    ['RSI', r[L]>50 ? 'BUY' : 'SELL'],
+    ['Struktur', structure(b)],
+    ['Pola candle', pattern(b)]
+  ];
+}
+
+/* ===== Tampilan ===== */
+function render(b, rows){
+  const L = b.at(-1);
+  const buy = rows.filter(r=>r[1]==='BUY').length;
+  const sell = rows.filter(r=>r[1]==='SELL').length;
+  const net = rows.length - buy - sell;
+  const bias = buy>sell ? 'BULLISH' : sell>buy ? 'BEARISH' : 'NETRAL';
+  const cls = buy>sell ? 'bull' : sell>buy ? 'bear' : 'net';
+  const p = $('pair').value;
+  const dec = L.c > 100 ? 2 : 5;
+  $('head').innerHTML = `${p.slice(0,3)}/${p.slice(3)} ${$('tf').value} <span class="${cls}">${L.c.toFixed(dec)}</span> · <span class="${cls}">${bias}</span>`;
+  $('upd').textContent = 'update ' + new Date().toLocaleTimeString('id-ID');
+  $('rows').innerHTML = rows.map(r => `<div class="row"><span>${r[0]}</span><b class="${r[1]==='BUY'?'bull':r[1]==='SELL'?'bear':'net'}">${r[1]}</b></div>`).join('');
+  $('total').innerHTML = `<span>Total</span><b>${buy} BUY · ${sell} SELL · ${net} NETRAL</b>`;
+  drawChart(b);
+}
+
+function drawChart(b){
+  const cv = $('chart'), dpr = window.devicePixelRatio || 1;
+  const W = cv.clientWidth, H = 320;
+  cv.width = W*dpr; cv.height = H*dpr;
+  const g = cv.getContext('2d'); g.setTransform(dpr,0,0,dpr,0,0);
+  g.fillStyle = '#0b1220'; g.fillRect(0,0,W,H);
+  const s = b.slice(-100), off = b.length - s.length;
+  const hi = Math.max(...s.map(x=>x.h)), lo = Math.min(...s.map(x=>x.l));
+  const y = v => 10 + (hi-v)/((hi-lo)||1) * (H-20);
+  const bw = W/s.length;
+  s.forEach((x,i) => {
+    const cx = i*bw + bw/2, up = x.c >= x.o;
+    g.strokeStyle = g.fillStyle = up ? '#22c55e' : '#ef4444';
+    g.beginPath(); g.moveTo(cx, y(x.h)); g.lineTo(cx, y(x.l)); g.stroke();
+    const top = y(Math.max(x.o,x.c)), bot = y(Math.min(x.o,x.c));
+    g.fillRect(cx-bw*0.35, top, bw*0.7, Math.max(1, bot-top));
+  });
+  const c = b.map(x=>x.c);
+  for (const [arr, col] of [[ema(c,9),'#3b82f6'], [ema(c,21),'#9ca3af'], [ema(c,200),'#ef4444']]){
+    g.strokeStyle = col; g.lineWidth = 1.5; g.beginPath();
+    s.forEach((x,i) => { const v = arr[off+i], px = i*bw + bw/2; i ? g.lineTo(px, y(v)) : g.moveTo(px, y(v)); });
+    g.stroke();
+  }
+  const last = b.at(-1).c;
+  g.fillStyle = '#2563eb'; g.fillRect(W-74, y(last)-10, 74, 20);
+  g.fillStyle = '#fff'; g.font = '12px sans-serif';
+  g.fillText(last.toFixed(last>100?2:5), W-70, y(last)+4);
+}
+
+/* ===== Kontrol ===== */
+let timer = null;
+async function load(){
+  const sym = $('pair').value, tf = $('tf').value;
+  log('Mengambil data...');
   try{
-    await fetch(`https://api.telegram.org/bot${token}/sendMessage`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({chat_id:chat,text})});
-  }catch(e){ log('Telegram gagal: '+e.message); }
-}
-
-function beep(){
-  try{
-    const ctx=new (window.AudioContext||window.webkitAudioContext)();
-    const o=ctx.createOscillator(), g=ctx.createGain();
-    o.frequency.value=880; g.gain.value=0.2;
-    o.connect(g); g.connect(ctx.destination);
-    o.start(); o.stop(ctx.currentTime+0.4);
-  }catch(e){}
-}
-function toast(text){
-  const t=$('toast');
-  t.textContent=text; t.style.display='block';
-  clearTimeout(toast._h); toast._h=setTimeout(()=>{t.style.display='none';},12000);
-}
-function notify(text){
-  const title=text.split('\n')[0];
-  toast(text);
-  beep();
-  if(navigator.vibrate) navigator.vibrate([200,100,200]);
-  if('Notification' in window && Notification.permission==='granted'){
-    if(navigator.serviceWorker){
-      navigator.serviceWorker.ready.then(reg=>reg.showNotification('BBMA Signal',{body:text,tag:title,renotify:true}))
-        .catch(()=>{ try{ new Notification('BBMA Signal',{body:text}); }catch(e){} });
-    } else {
-      try{ new Notification('BBMA Signal',{body:text}); }catch(e){}
-    }
+    const b = $('src').value === 'twelve' ? await fetchTwelve(sym, tf) : await fetchDeriv(sym, tf);
+    if (b.length < 60) throw new Error('data kurang');
+    render(b, analyze(b));
+    log('');
+  }catch(e){
+    log('Gagal: ' + e.message + ' (sumber: ' + $('src').value + ')');
   }
-  sendTelegram(text);
 }
-
-let scanning=false;
-async function scan(){
-  if(scanning) return; scanning=true;
-  $('status').textContent='Mengambil data...';
-  const sent=loadSent(); const all=[]; const trendsOut={};
-  for(const sym of PAIRS){
-    const inds={};
-    for(const tf of ALL_TFS){
-      try{ inds[tf]=compute(await fetchCandles(sym,tf)); }
-      catch(e){ log(`${sym} ${tf}: ${e.message}`); }
-      if(localStorage.getItem('src')==='twelve') await new Promise(r=>setTimeout(r,8000));
-    }
-    const trends={}; for(const tf in inds) trends[tf]=trend(inds[tf]);
-    trendsOut[sym]=trends;
-    for(const tf of SCAN_TFS){
-      if(!inds[tf]) continue;
-      for(const s of detect(inds[tf])){
-        const r=evaluate(tf,inds,s,trends);
-        if(!r||r.score<MIN_SCORE) continue;
-        const item={sym,...r};
-        all.push(item);
-        const key=`${sym}|${tf}|${r.dir}|${r.type}|${r.bar}|${r.status}`;
-        if(!sent.has(key)){ sent.add(key); notify(fmtMessage(sym,r)); }
-      }
-    }
-  }
-  saveSent(sent);
-  render(all,trendsOut);
-  $('status').textContent=`Selesai ${new Date().toLocaleTimeString('id-ID')}. Sinyal: ${all.length}`;
-  scanning=false;
+function setLive(on){
+  if (timer){ clearInterval(timer); timer = null; }
+  if (on){ timer = setInterval(load, 15000); }
+  $('live').textContent = on ? 'LIVE: ON' : 'LIVE: OFF';
+  $('live').classList.toggle('on', on);
 }
+$('load').onclick = load;
+$('pair').onchange = load;
+$('tf').onchange = load;
+$('src').onchange = () => { localStorage.setItem('src', $('src').value); load(); };
+$('live').onclick = () => setLive(!timer);
+$('saveKey').onclick = () => { localStorage.setItem('tdKey', $('tdKey').value.trim()); localStorage.setItem('appId', $('appId').value.trim()); log('Pengaturan disimpan. Tekan Muat.'); };
 
-function render(items,trendsOut){
-  $('results').innerHTML = items.length ? '' : '<div class="card small">Belum ada sinyal yang lolos skor minimum.</div>';
-  for(const r of items){
-    const div=document.createElement('div');
-    div.className='card '+(r.dir==='SELL'?'sell':'buy');
-    div.innerHTML=`<b>${r.sym} ${r.tf} ${r.dir} (${r.type})</b> <span class="small">${r.status} · skor ${r.score}</span>
-      <div class="small">@ ${fmt(r.price)} · SL ${fmt(r.sl)} · TP1 ${fmt(r.tp1)} · TP2 ${fmt(r.tp2)}</div>
-      <div class="small">${r.reasons.join(', ')}</div>`;
-    $('results').appendChild(div);
-  }
-  $('trends').innerHTML = Object.entries(trendsOut).map(([s,t])=>
-    `<div><b>${s}</b>: ${Object.entries(t).map(([k,v])=>k+' '+v).join(' · ')}</div>`).join('');
-}
-
-/* ===== Tombol ===== */
-$('scanBtn').onclick=()=>scan();
-let timer=null;
-$('autoBtn').onclick=()=>{
-  if(timer){ clearInterval(timer); timer=null; $('autoBtn').textContent='Auto: mati'; }
-  else { timer=setInterval(scan,15*60*1000); scan(); $('autoBtn').textContent='Auto: 15 menit'; }
-};
-$('notifBtn').onclick=async()=>{
-  if('Notification' in window){ const p=await Notification.requestPermission(); log('Izin notifikasi: '+p); }
-};
-$('saveTg').onclick=()=>{
-  localStorage.setItem('tgToken',$('tgToken').value.trim());
-  localStorage.setItem('tgChat',$('tgChat').value.trim());
-  log('Pengaturan Telegram disimpan');
-};
-$('saveSrc').onclick=()=>{
-  localStorage.setItem('src',$('src').value);
-  localStorage.setItem('tdKey',$('tdKey').value.trim());
-  log('Sumber data disimpan: '+$('src').value);
-};
-$('src').value=localStorage.getItem('src')||'deriv';
-$('tdKey').value=localStorage.getItem('tdKey')||'';
-$('tgToken').value=localStorage.getItem('tgToken')||'';
-$('tgChat').value=localStorage.getItem('tgChat')||'';
-if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
+setLive(true);
+load();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>
 </body>
 </html>
